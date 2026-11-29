@@ -15,6 +15,10 @@ const TOWN_SPACING = 0.75;
 const TOWN_BLOCK = 16; // taille d'un quartier (unités), chacun avec sa propre orientation
 const MAX_TREES = 80000; // par essence
 const MAX_BUILDINGS = 40000;
+// Bâtiments détaillés (modèles Kenney) à moins de cette distance de la caméra (unités).
+const BUILDING_DETAIL_DISTANCE = matchMedia('(max-width: 820px), (pointer: coarse)').matches ? 8 : 14;
+const MAX_DETAILED_PER_MODEL = 160;
+const INDUSTRIAL_RADIUS = 9; // autour des ports : entrepôts et usines
 
 // --- Géométries ---
 
@@ -81,6 +85,17 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 const MAX_WINDOWS = 3; // en moyenne par bâtiment, tours comprises
 
+/** Tire un modèle selon sa fréquence (`weight`, 1 par défaut) ; `t` dans [0, 1[. */
+function pickWeighted(models, t) {
+  const total = models.reduce((s, m) => s + (m.weight ?? 1), 0);
+  let x = t * total;
+  for (const m of models) {
+    x -= m.weight ?? 1;
+    if (x < 0) return m;
+  }
+  return models[models.length - 1];
+}
+
 export class Props {
   constructor(scene) {
     this.group = new THREE.Group();
@@ -90,6 +105,13 @@ export class Props {
     this.lastRegen = 0;
     this.stats = { trees: 0, buildings: 0 };
     this.blockers = null;
+    this.ports = null; // Ports (pour les quartiers industriels)
+    this.buildings = []; // bâtiments générés, répartis à chaque changement de vue entre loin / près
+    this.kits = null; // { suburban, commercial, industrial, skyscrapers } : [{ geometry, size, wall, roof, mesh }]
+    this.detailed = [];
+    this.eye = new THREE.Vector3(0, 1e4, 0);
+    this.lodEye = new THREE.Vector3(Infinity, 0, 0);
+    this.lodTime = 0;
 
     // Fenêtres éclairées la nuit : un point lumineux sur une façade de chaque maison (plusieurs pour les tours).
     this.windowPositions = new Float32Array(MAX_BUILDINGS * MAX_WINDOWS * 3);
@@ -159,6 +181,8 @@ export class Props {
     this.windowCount = 0;
     this.stats.trees = this.placeTrees(terrain);
     this.stats.buildings = this.placeBuildings(terrain);
+    this.dressBuildings();
+    this.fillBuildings();
     const pos = this.windows.geometry.attributes.position;
     pos.clearUpdateRanges();
     pos.addUpdateRange(0, this.windowCount * 3);
@@ -226,16 +250,15 @@ export class Props {
   placeBuildings(terrain) {
     const b = terrain.biome;
     const style = BUILDING_STYLES[b.town.roof];
-    const walls = this.mesh('walls-' + b.town.roof, style.walls, MAX_BUILDINGS);
-    const roofs = this.mesh('roof-' + b.town.roof, style.roof, MAX_BUILDINGS);
-    // Les immeubles hauts ont un toit plat, quel que soit le style.
-    const flat = BUILDING_STYLES.flat;
-    const flatRoofs = this.mesh('roof-flat', flat.roof, MAX_BUILDINGS);
+    this.buildingStyle = b.town.roof;
+    this.detailTextures = b.town.detailTextures;
     const wallColors = b.town.walls.map((h) => new THREE.Color(h));
     const roofColors = b.town.roofs.map((h) => new THREE.Color(h));
     const half = terrain.size / 2;
     const nb = Math.ceil(terrain.size / TOWN_BLOCK);
     const reach = Math.ceil((TOWN_BLOCK * Math.SQRT1_2) / TOWN_SPACING);
+    const ports = this.ports?.list ?? [];
+    this.buildings = [];
     let placed = 0;
 
     for (let bj = 0; bj < nb; bj++) {
@@ -289,37 +312,173 @@ export class Props {
             const tall = Math.max(0, density - 0.7) / 0.3;
             const wallH = (0.2 + 0.15 * hash(gi, gj, 17)) * (1 + tall * (b.town.roof === 'hut' ? 0.3 : 2.5));
             const rot = -angle + (hash(gi, gj, 18) < 0.5 ? 0 : Math.PI / 2);
-            _q.setFromAxisAngle(UP, rot);
-
-            _p.set(x, h - 0.05, z);
-            _s.set(w, wallH + 0.05, d);
-            _m.compose(_p, _q, _s);
-            if (!this.push(walls, _m, wallColors[Math.floor(hash(gi, gj, 19) * wallColors.length)])) return placed;
-
             const isTower = tall > 0.35 && b.town.roof !== 'hut';
-            const roofStyle = isTower ? flat : style;
-            _p.set(x, h + wallH, z);
-            _s.set(w, roofStyle.roofHeight * (isTower ? 1 : Math.min(w, d)), d);
-            _m.compose(_p, _q, _s);
-            const roofColor = isTower ? _c.copy(wallColors[0]).multiplyScalar(0.8) : roofColors[Math.floor(hash(gi, gj, 20) * roofColors.length)];
-            this.push(isTower ? flatRoofs : roofs, _m, roofColor);
-            placed++;
-
-            // Fenêtres allumées, sur une façade tirée au hasard (pas toutes les maisons).
-            const lit = isTower ? 2 + Math.floor(tall * 3) : hash(gi, gj, 21) < 0.75 ? 1 : 0;
-            const cr = Math.cos(rot);
-            const sr = Math.sin(rot);
-            for (let k = 0; k < lit; k++) {
-              const face = Math.floor(hash(gi, gj, 22 + k) * 4);
-              const lx = face === 0 ? w / 2 + 0.02 : face === 1 ? -w / 2 - 0.02 : (hash(gi, gj, 30 + k) - 0.5) * w * 0.7;
-              const lz = face === 2 ? d / 2 + 0.02 : face === 3 ? -d / 2 - 0.02 : (hash(gi, gj, 30 + k) - 0.5) * d * 0.7;
-              const ly = h + wallH * (isTower ? (k + 0.6) / (lit + 0.2) : 0.45);
-              this.addWindow(x + lx * cr + lz * sr, ly, z - lx * sr + lz * cr);
+            // Famille de modèle détaillé : tours, zone portuaire, ou maisons selon le biome.
+            let kit = null;
+            if (b.town.roof !== 'hut') {
+              if (isTower) kit = 'skyscrapers';
+              else if (density > 0.6 && hash(gi, gj, 25) < 0.6) kit = 'commercial';
+              else if (ports.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < INDUSTRIAL_RADIUS ** 2) && hash(gi, gj, 23) < 0.7) kit = 'industrial';
+              else kit = b.town.detail ?? null;
             }
+            this.buildings.push({
+              x, z, h, w, d, wallH, rot, isTower, kit,
+              pick: hash(gi, gj, 24),
+              wall: wallColors[Math.floor(hash(gi, gj, 19) * wallColors.length)],
+              roof: isTower ? new THREE.Color().copy(wallColors[0]).multiplyScalar(0.8) : roofColors[Math.floor(hash(gi, gj, 20) * roofColors.length)],
+              lit: isTower ? 2 + Math.floor(tall * 3) : hash(gi, gj, 21) < 0.75 ? 1 : 0,
+              faces: [0, 1, 2].map((k) => [Math.floor(hash(gi, gj, 22 + k) * 4), hash(gi, gj, 30 + k)]),
+              near: false,
+            });
+            if (this.buildings.length >= MAX_BUILDINGS) return placed;
+            placed++;
           }
         }
       }
     }
     return placed;
+  }
+
+  /** Modèles détaillés des bâtiments (kits Kenney), une fois chargés. */
+  useBuildingKits(kits) {
+    for (const m of this.detailed) {
+      this.group.remove(m);
+      m.dispose();
+    }
+    this.detailed = [];
+    this.kits = {};
+    for (const [name, kit] of Object.entries(kits)) {
+      if (!kit?.models?.length) continue;
+      this.kits[name] = kit.models.map((model) => {
+        const mesh = new THREE.InstancedMesh(model.geometry, model.material ?? kit.material, MAX_DETAILED_PER_MODEL);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.castShadow = true;
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        this.group.add(mesh);
+        this.detailed.push(mesh);
+        return { ...model, mesh };
+      });
+    }
+    this.dressBuildings();
+    this.fillBuildings();
+  }
+
+  /**
+   * Choisit le modèle détaillé de chaque bâtiment et ajuste ses dimensions (et ses couleurs) pour
+   * que le bloc vu de loin corresponde au modèle vu de près.
+   */
+  dressBuildings() {
+    // Variantes de couleurs retenues par le biome (par défaut : la texture d'origine).
+    const textures = this.detailTextures ?? ['colormap'];
+    const byKit = {};
+    for (const [name, list] of Object.entries(this.kits ?? {})) {
+      const fit = list.filter((m) => textures.includes(m.texture ?? 'colormap'));
+      byKit[name] = fit.length ? fit : list.filter((m) => (m.texture ?? 'colormap') === 'colormap');
+      if (!byKit[name].length) byKit[name] = list;
+    }
+    for (const bd of this.buildings) {
+      const models = bd.kit && byKit[bd.kit];
+      bd.model = null;
+      if (!models?.length) continue;
+      const m = pickWeighted(models, bd.pick);
+      const s = Math.sqrt((bd.w * bd.d) / (m.size.x * m.size.z)) * 1.1;
+      // Les tours gardent leur hauteur : on choisit l'échelle sur la hauteur.
+      bd.scale = bd.isTower ? Math.min((bd.wallH + 0.1) / m.size.y, s * 1.6) : s;
+      bd.model = m;
+      bd.fw = m.size.x * bd.scale;
+      bd.fd = m.size.z * bd.scale;
+      bd.fh = m.size.y * bd.scale;
+    }
+  }
+
+  /** Remplit les InstancedMesh des bâtiments : modèle détaillé près de la caméra, blocs ailleurs. */
+  fillBuildings() {
+    const style = BUILDING_STYLES[this.buildingStyle ?? 'gable'];
+    const walls = this.mesh('walls-' + (this.buildingStyle ?? 'gable'), style.walls, MAX_BUILDINGS);
+    const roofs = this.mesh('roof-' + (this.buildingStyle ?? 'gable'), style.roof, MAX_BUILDINGS);
+    const flat = BUILDING_STYLES.flat;
+    const flatRoofs = this.mesh('roof-flat', flat.roof, MAX_BUILDINGS);
+    // Les blocs des autres styles (biome précédent) disparaissent.
+    for (const [key, m] of this.meshes) if (key.startsWith('walls-') || key.startsWith('roof-')) m.count = 0;
+    for (const m of this.detailed) m.count = 0;
+    this.windowCount = 0;
+    const D = BUILDING_DETAIL_DISTANCE;
+    const eye = this.eye;
+
+    for (const bd of this.buildings) {
+      const { x, z, h, rot } = bd;
+      _q.setFromAxisAngle(UP, rot);
+      const m = bd.model;
+      let w = bd.w, d = bd.d, wallH = bd.wallH;
+      let roofStyle = bd.isTower ? flat : style;
+      let wallColor = bd.wall;
+      let roofColor = bd.roof;
+      if (m) {
+        const lim = D * (bd.near ? 1.1 : 1);
+        bd.near = (x - eye.x) ** 2 + (h - eye.y) ** 2 + (z - eye.z) ** 2 < lim * lim && m.mesh.count < MAX_DETAILED_PER_MODEL;
+        w = bd.fw;
+        d = bd.fd;
+        // Bloc lointain aux proportions et aux couleurs du modèle : murs, puis toit.
+        const gable = (bd.kit === 'suburban' || bd.kit === 'medieval') && this.buildingStyle === 'gable';
+        roofStyle = gable ? style : flat;
+        wallH = bd.fh * (gable ? 0.62 : 0.94);
+        wallColor = m.wall;
+        roofColor = m.roof;
+      } else {
+        bd.near = false;
+      }
+
+      if (bd.near) {
+        // Enfoncé selon la pente pour ne pas flotter côté aval.
+        _p.set(x, h - Math.min(0.1, 0.02 + 0.3 * Math.max(bd.fw, bd.fd) * 0.5), z);
+        _s.setScalar(bd.scale);
+        _m.compose(_p, _q, _s);
+        m.mesh.setMatrixAt(m.mesh.count++, _m);
+      } else {
+        _p.set(x, h - 0.05, z);
+        _s.set(w, wallH + 0.05, d);
+        _m.compose(_p, _q, _s);
+        this.push(walls, _m, wallColor);
+        _p.set(x, h + wallH, z);
+        const roofH = m ? (roofStyle === flat ? 0.04 : bd.fh * 0.38) : roofStyle.roofHeight * (bd.isTower ? 1 : Math.min(w, d));
+        _s.set(w, roofH, d);
+        _m.compose(_p, _q, _s);
+        this.push(roofStyle === flat ? flatRoofs : roofs, _m, roofColor);
+      }
+
+      // Fenêtres allumées, sur une façade tirée au hasard (pas toutes les maisons).
+      const cr = Math.cos(rot);
+      const sr = Math.sin(rot);
+      for (let k = 0; k < bd.lit; k++) {
+        const [face, t] = bd.faces[Math.min(k, 2)];
+        const lx = face === 0 ? w / 2 + 0.02 : face === 1 ? -w / 2 - 0.02 : (t - 0.5) * w * 0.7;
+        const lz = face === 2 ? d / 2 + 0.02 : face === 3 ? -d / 2 - 0.02 : (t - 0.5) * d * 0.7;
+        const ly = h + wallH * (bd.isTower ? (k + 0.6) / (bd.lit + 0.2) : 0.45);
+        this.addWindow(x + lx * cr + lz * sr, ly, z - lx * sr + lz * cr);
+      }
+    }
+
+    for (const m of [walls, roofs, flatRoofs]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.instanceColor.needsUpdate = true;
+    }
+    for (const m of this.detailed) if (m.count) m.instanceMatrix.needsUpdate = true;
+    const pos = this.windows.geometry.attributes.position;
+    pos.clearUpdateRanges();
+    pos.addUpdateRange(0, this.windowCount * 3);
+    pos.needsUpdate = true;
+    this.windows.geometry.setDrawRange(0, this.windowCount);
+    this.lodEye.copy(eye);
+  }
+
+  /** À appeler à chaque image : redistribue loin / près quand la caméra a assez bougé. */
+  updateLod(eye) {
+    this.eye.copy(eye);
+    if (!this.detailed.length || !this.buildings.length) return;
+    const now = performance.now();
+    if (now - this.lodTime < 120 || eye.distanceToSquared(this.lodEye) < 0.25) return;
+    this.lodTime = now;
+    this.fillBuildings();
   }
 }

@@ -13,6 +13,7 @@ import { Weather } from './weather.js';
 import { Airports, RUNWAY_MIN, RUNWAY_MAX } from './airports.js';
 import { Flights } from './flights.js';
 import * as storage from './storage.js';
+import { loadVehicles, loadBuildings } from './assets.js';
 
 // Raccourcis clavier : 1–9 puis 0 pour le dixième outil.
 const TOOLS = [...BRUSH_TOOLS, 'road', 'port', 'measure', 'airport'];
@@ -45,7 +46,7 @@ controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUS
 controls.enableDamping = true;
 controls.zoomSpeed = 2;
 controls.maxPolarAngle = Math.PI * 0.47;
-controls.minDistance = 4;
+controls.minDistance = 0.8; // ≈ 40 m : assez près pour voir le détail des voitures
 controls.maxDistance = 1300;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -216,6 +217,7 @@ function applyEntry(entry) {
 // Routes et ports écartent arbres et bâtiments.
 const blockers = new Uint8Array(terrain.res * terrain.res);
 props.blockers = blockers;
+props.ports = ports;
 
 /** Redrape routes et ports sur le relief et met à jour les emprises. */
 function rebuildNetworks() {
@@ -543,6 +545,7 @@ const ui = {
 };
 
 for (const b of Object.values(BIOMES)) ui.biome.append(new Option(b.label, b.id));
+$('version').textContent = 'v' + __APP_VERSION__;
 
 function setTool(tool) {
   setMapView(false);
@@ -964,6 +967,14 @@ applyBiome(DEFAULT_BIOME);
 updateHistoryButtons();
 updateStats();
 
+// Modèles détaillés (Kenney), chargés en arrière-plan : en attendant, on garde les modèles maison.
+loadVehicles()
+  .then((models) => traffic.useModels(models))
+  .catch((err) => console.warn('Modèles de véhicules indisponibles', err));
+loadBuildings()
+  .then((kits) => props.useBuildingKits(kits))
+  .catch((err) => console.warn('Modèles de bâtiments indisponibles', err));
+
 // Emplacement des sauvegardes, reprise des îles de l'ancien stockage, puis de la session en cours.
 (async () => {
   const where = await storage.init();
@@ -1215,12 +1226,13 @@ renderer.setAnimationLoop(() => {
   }
   // Pendant un coup de pinceau, on régénère les objets au plus 4 fois par seconde.
   props.update(terrain, { throttle: state.painting ? 250 : 0 });
+  props.updateLod(camera.position);
   weather.update(dt, controls.target, camera);
   props.setLightsLevel(weather.lightsLevel);
   traffic.setLightsLevel(weather.lightsLevel);
   airports.setLightsLevel(weather.lightsLevel);
   flights.setLightsLevel(weather.lightsLevel);
-  traffic.update(dt, weather);
+  traffic.update(dt, weather, camera.position);
   flights.update(dt, weather);
   updateWeatherUi(dt);
 
@@ -1253,5 +1265,12 @@ renderer.setAnimationLoop(() => {
   updateScaleBar();
   updateTownLabels();
 
+  // Plan de coupe proche adapté au zoom : on peut s'approcher des voitures sans les trancher,
+  // tout en gardant une bonne précision de profondeur quand on regarde l'île de loin.
+  const near = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) * 0.08, 0.04, 0.5);
+  if (Math.abs(near - camera.near) > 1e-3) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
   renderer.render(scene, camera);
 });

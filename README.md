@@ -51,6 +51,9 @@ Le rendu est allégé (résolution et ombres) pour rester fluide.
 - `src/roads.js` — routes (Catmull-Rom drapée sur le relief ; au-dessus de l'eau, pont avec rampes d'accès, piles et garde-corps) et réseau déduit des croisements (carrefours = nœuds, tronçons = arêtes).
 - `src/ports.js` — ports (ponton vers l'eau profonde, entrepôt, fanal).
 - `src/traffic.js` — véhicules de ville en ville sur le réseau routier (plus court chemin entre carrefours), bateaux entre ports d'îles différentes (Dijkstra sur grille d'eau).
+- `src/lod.js` — niveaux de détail : près de la caméra, voitures, bateaux et bâtiments passent sur des modèles détaillés ; de loin, des blocs simples aux mêmes dimensions et couleurs.
+- `src/kenney.js`, `src/assets.js` — chargement des modèles Kenney (en arrière-plan) et choix des modèles : 11 véhicules (dont taxi, police, ambulance, pompiers), 9 bateaux (les gros navires sur les longues traversées), maisons selon le biome, immeubles et gratte-ciel dans les centres denses, usines et entrepôts autour des ports.
+- `src/models.js` — modèles détaillés faits maison, utilisés tant que les modèles Kenney ne sont pas chargés.
 - `src/towns.js` — villes (zones de ville connexes) et leurs noms, rattachés par une ancre qui suit la ville.
 - `src/names.js` — noms de villes générés dans le style du biome.
 - `src/airports.js` — aéroports : piste, taxiway, aire de stationnement, aérogare, tour, hangar, balisage ; choix automatique de l'orientation, aplanissement du terrain.
@@ -78,3 +81,21 @@ Le rendu est allégé (résolution et ombres) pour rester fluide.
 3. Chaque push sur `main` (ou `master`) compile et publie le jeu (`.github/workflows/pages.yml`) à l'adresse `https://<utilisateur>.github.io/<dépôt>/`.
 
 En ligne, les îles sont gardées dans le navigateur du joueur : penser à « Tout exporter » de temps en temps.
+
+## Modèles 3D
+
+Les modèles détaillés viennent des kits [Kenney](https://www.kenney.nl) (licence CC0) : Car Kit, Watercraft Kit, City Kit (Suburban, Commercial, Industrial).
+Seuls les modèles utilisés sont copiés dans `public/models/` ; pour en changer, déposer les zips Kenney à la racine du projet, modifier la liste dans `scripts/import-kenney.mjs` (et `src/assets.js`), puis :
+
+```
+node scripts/import-kenney.mjs
+```
+
+Les maisons de la taïga viennent du [KayKit Medieval Hexagon Pack](https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0) de Kay Lousberg (www.kaylousberg.com, licence CC0), téléchargées directement depuis GitHub :
+
+```
+node scripts/fetch-kaykit.mjs
+```
+
+Après un premier import, redémarrer `npm run dev` (Vite ne sert `public/` que s'il existait au démarrage).
+

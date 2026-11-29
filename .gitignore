@@ -2,3 +2,5 @@ node_modules
 dist
 # Îles sauvegardées en local : données personnelles, pas dans le dépôt.
 saves/
+# Zips Kenney d'origine : seuls les modèles utilisés (public/models/) sont versionnés.
+kenney_*.zip

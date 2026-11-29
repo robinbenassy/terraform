@@ -27,7 +27,7 @@ const DEFS = {
     treeDensity: 0.9,
     treeLine: 20,
     trees: [{ species: 'deciduous', w: 0.65, hMax: 12 }, { species: 'conifer', w: 0.35 }],
-    town: { roof: 'gable', walls: [0xf1ece2, 0xe6dccb, 0xd8cdb8], roofs: [0xa8442e, 0x8c3a2a, 0x6e4a3a] },
+    town: { roof: 'gable', detail: 'suburban', detailTextures: ['variation-b'], walls: [0xf1ece2, 0xe6dccb, 0xd8cdb8], roofs: [0xa8442e, 0x8c3a2a, 0x6e4a3a] },
   },
   tropical: {
     label: 'Tropical',
@@ -69,6 +69,8 @@ const DEFS = {
     trees: [{ species: 'birch', w: 1 }],
     town: {
       roof: 'gable',
+      detail: 'suburban', // modèles détaillés (kit Kenney) pour les maisons, en plusieurs couleurs
+      detailTextures: ['colormap', 'variation-a', 'variation-b'],
       walls: [0xf4f1ea, 0xc8402f, 0xe7c14a, 0x3f6f9a, 0xe9e3d6],
       roofs: [0xb2352a, 0x2f5d8a, 0x3a3a3a, 0x4b7a3c],
     },
@@ -91,7 +93,13 @@ const DEFS = {
     treeDensity: 1.3,
     treeLine: 17,
     trees: [{ species: 'spruce', w: 1 }],
-    town: { roof: 'gable', walls: [0x7a4a2a, 0x8b5a34, 0x6b3f24, 0x9a6a40], roofs: [0x3a3a3a, 0x5a2a20, 0x4a4a40] },
+    town: {
+      roof: 'gable',
+      detail: 'medieval', // village en bois (kit KayKit), toits rouges et bleus
+      detailTextures: ['red', 'blue'],
+      walls: [0x7a4a2a, 0x8b5a34, 0x6b3f24, 0x9a6a40],
+      roofs: [0x3a3a3a, 0x5a2a20, 0x4a4a40],
+    },
   },
   mediterranean: {
     label: 'Méditerranéen',

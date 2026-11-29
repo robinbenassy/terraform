@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SEA_FLOOR } from './terrain.js';
 import { hash, part, makePath, pointAt, slicePoints, label } from './util.js';
+import { LodInstances, paintMaterial } from './lod.js';
+import { carModels, boatModel } from './models.js';
 
 /**
  * Trafic animé :
@@ -19,12 +21,19 @@ const MAX_VEHICLES = 600;
 const MAX_CARS_PER_NETWORK = 40;
 const CAR_PAUSE = 0.6;
 const MAX_BOATS = 120;
-const MAX_SEA_ROUTES = 45;
+const MAX_SEA_ROUTES = 24;
+const SEA_NEIGHBOURS = 2; // nombre de ports voisins desservis depuis chaque port
 const SEA_CELL = 2;
 const SEA_MARGIN = 40;
 const NAVIGABLE = -0.5; // profondeur minimale (unités) pour naviguer
 const VEHICLE_COLORS = [0xd23c32, 0x2f62b5, 0xf2f2f2, 0xe8c547, 0x3a8a4a, 0x2a2a2a, 0x9aa4ad];
 const BOAT_COLORS = [0xf2f2f2, 0x2f4f7a, 0xc8402f, 0x2a6a5a];
+// Distance (unités, 1 u = 50 m) sous laquelle on affiche les modèles détaillés.
+// Dimensions des modèles simplifiés (pour les étirer à la taille des modèles détaillés).
+const CAR_SIZE = new THREE.Vector3(0.26, 0.16, 0.13);
+const BOAT_SIZE = new THREE.Vector3(0.6, 0.22, 0.2);
+const CAR_DETAIL_DISTANCE = 28;
+const BOAT_DETAIL_DISTANCE = 45;
 
 function vehicleGeometry() {
   return mergeGeometries([
@@ -111,16 +120,10 @@ export class Traffic {
     this.lightsOn = false;
 
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6 });
-    this.cars = new THREE.InstancedMesh(vehicleGeometry(), material, MAX_VEHICLES);
-    this.boats = new THREE.InstancedMesh(boatGeometry(), material, MAX_BOATS);
-    for (const m of [this.cars, this.boats]) {
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3);
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.count = 0;
-      m.frustumCulled = false;
-      m.castShadow = true;
-      scene.add(m);
-    }
+    const detailed = paintMaterial();
+    this.cars = new LodInstances(scene, { far: vehicleGeometry(), farMaterial: material, near: carModels(), nearMaterial: detailed, max: MAX_VEHICLES, maxNear: 120, distance: CAR_DETAIL_DISTANCE });
+    this.boats = new LodInstances(scene, { far: boatGeometry(), farMaterial: material, near: [boatModel()], nearMaterial: detailed, max: MAX_BOATS, maxNear: 40, distance: BOAT_DETAIL_DISTANCE });
+    this.eye = new THREE.Vector3(0, 1e4, 0);
 
     // Un point lumineux par véhicule (phares) et par bateau (feu de mât), visible la nuit.
     const g = new THREE.BufferGeometry();
@@ -138,10 +141,9 @@ export class Traffic {
 
   rebuild() {
     this.agents = [];
-    this.cars.count = 0;
-    this.boats.count = 0;
     let seed = 0;
-    const color = new THREE.Color();
+    let nCars = 0;
+    let nBoats = 0;
 
     this.stops = this.townStops();
     this.routeCache = new Map();
@@ -158,16 +160,17 @@ export class Traffic {
     for (const { stops, length } of byNetwork.values()) {
       if (stops.length < 2) continue;
       const n = Math.min(MAX_CARS_PER_NETWORK, Math.max(2, Math.round(length / 12)));
-      for (let k = 0; k < n && this.cars.count < MAX_VEHICLES; k++, seed++) {
+      for (let k = 0; k < n && nCars < MAX_VEHICLES; k++, seed++) {
         const from = stops[Math.floor(hash(seed, 7, 41) * stops.length)];
         const to = this.nextStop(stops, from, hash(seed, 8, 41));
         const path = this.route(from, to);
         if (!path) continue;
-        const index = this.cars.count++;
-        this.cars.setColorAt(index, color.setHex(VEHICLE_COLORS[Math.floor(hash(seed, 1, 41) * VEHICLE_COLORS.length)]));
+        nCars++;
         this.agents.push({
           kind: 'car',
-          index,
+          color: new THREE.Color(VEHICLE_COLORS[Math.floor(hash(seed, 1, 41) * VEHICLE_COLORS.length)]),
+          // Surtout des berlines et citadines, quelques camionnettes.
+          variant: [0, 0, 1, 1, 2][Math.floor(hash(seed, 9, 41) * 5)],
           path,
           stops,
           to,
@@ -182,13 +185,15 @@ export class Traffic {
     }
 
     for (const path of this.seaRoutes()) {
-      const n = path.length > 120 ? 2 : 1;
-      for (let k = 0; k < n && this.boats.count < MAX_BOATS; k++, seed++) {
-        const index = this.boats.count++;
-        this.boats.setColorAt(index, color.setHex(BOAT_COLORS[Math.floor(hash(seed, 1, 42) * BOAT_COLORS.length)]));
+      const n = path.length > 220 ? 2 : 1;
+      for (let k = 0; k < n && nBoats < MAX_BOATS; k++, seed++) {
+        nBoats++;
         this.agents.push({
           kind: 'boat',
-          index,
+          seed,
+          route: path.length,
+          color: new THREE.Color(BOAT_COLORS[Math.floor(hash(seed, 1, 42) * BOAT_COLORS.length)]),
+          variant: 0,
           path,
           s: k === 0 ? 0 : path.length,
           dir: k === 0 ? 1 : -1,
@@ -199,12 +204,12 @@ export class Traffic {
       }
     }
 
-    for (const m of [this.cars, this.boats]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    this.stats.vehicles = this.cars.count;
-    this.stats.boats = this.boats.count;
+    for (const a of this.agents) this.dress(a);
+    this.stats.vehicles = nCars;
+    this.stats.boats = nBoats;
     this.agents.forEach((a, i) => (a.light = i));
     this.lights.geometry.setDrawRange(0, this.agents.length);
-    this.update(0);
+    this.update(0, null, this.eye);
   }
 
   /**
@@ -365,6 +370,16 @@ export class Traffic {
       return true;
     };
 
+    // Lignes régulières : chaque port n'est relié qu'à ses plus proches voisins d'une autre île,
+    // pas à tous les ports (trop de trafic sinon).
+    const linked = ports.map((p, a) => {
+      const others = ports
+        .map((q, b) => [b, (q.x - p.x) ** 2 + (q.z - p.z) ** 2])
+        .filter(([b]) => ids[b] && ids[a] && ids[b] !== ids[a])
+        .sort((u, v) => u[1] - v[1]);
+      return new Set(others.slice(0, SEA_NEIGHBOURS).map(([b]) => b));
+    });
+
     const routes = [];
     const dist = new Float32Array(w * w);
     const prev = new Int32Array(w * w);
@@ -372,7 +387,10 @@ export class Traffic {
 
     for (let a = 0; a < ports.length && routes.length < MAX_SEA_ROUTES; a++) {
       const targets = [];
-      for (let b = a + 1; b < ports.length; b++) if (ids[a] && ids[b] && ids[a] !== ids[b] && nodes[a] >= 0 && nodes[b] >= 0) targets.push(b);
+      for (let b = a + 1; b < ports.length; b++) {
+        if (!(ids[a] && ids[b] && ids[a] !== ids[b] && nodes[a] >= 0 && nodes[b] >= 0)) continue;
+        if (linked[a].has(b) || linked[b].has(a)) targets.push(b);
+      }
       if (!targets.length || nodes[a] < 0) continue;
 
       // Dijkstra depuis le port a jusqu'à atteindre tous les ports cibles.
@@ -431,9 +449,13 @@ export class Traffic {
   /**
    * Avance les véhicules et les bateaux. `weather` (facultatif) ralentit chacun selon la météo à sa
    * position ; un bateau à quai n'appareille pas tant que son port est sous une tempête.
+   * `eye` (position de la caméra) choisit le niveau de détail de chaque objet.
    */
-  update(dt, weather = null) {
+  update(dt, weather = null, eye = this.eye) {
     this.time += dt;
+    this.eye.copy(eye);
+    this.cars.begin();
+    this.boats.begin();
     let held = 0;
     let slowed = 0;
     for (const a of this.agents) {
@@ -479,7 +501,7 @@ export class Traffic {
         _p.set(_pt.x - fz * 0.09, _pt.y, _pt.z + fx * 0.09);
         _q.setFromEuler(_e.set(0, Math.atan2(-fz, fx), 0));
         _m.compose(_p, _q, _s);
-        this.cars.setMatrixAt(a.index, _m);
+        this.cars.add(a, _m, _p.distanceToSquared(eye));
         if (this.lightsOn) this.setLight(a, _p.x + fx * 0.15, _p.y + 0.07, _p.z + fz * 0.15);
       } else {
         // La houle grossit avec la mer agitée.
@@ -488,15 +510,57 @@ export class Traffic {
         _p.set(_pt.x, 0.02 + Math.sin(t * 1.7) * 0.02 * swell, _pt.z);
         _q.setFromEuler(_e.set(Math.sin(t * 1.3) * 0.05 * swell, Math.atan2(-fz, fx), Math.sin(t * 1.1) * 0.03 * swell, 'YXZ'));
         _m.compose(_p, _q, _s);
-        this.boats.setMatrixAt(a.index, _m);
+        this.boats.add(a, _m, _p.distanceToSquared(eye));
         if (this.lightsOn) this.setLight(a, _p.x, _p.y + 0.3, _p.z);
       }
     }
-    this.cars.instanceMatrix.needsUpdate = true;
-    this.boats.instanceMatrix.needsUpdate = true;
+    this.cars.end();
+    this.boats.end();
     if (this.lightsOn) this.lights.geometry.attributes.position.needsUpdate = true;
     this.stats.held = held;
     this.stats.slowed = slowed;
+  }
+
+  /**
+   * Modèles détaillés texturés (kits Kenney). `cars` / `boats` : [{ geometry, size, color, weight,
+   * minRoute? }]. Chaque objet reçoit un modèle, et son modèle simplifié prend sa taille et sa teinte.
+   */
+  useModels({ cars, boats, material, boatMaterial }) {
+    if (cars?.length) {
+      this.carModels = cars;
+      this.cars.setNear(cars.map((m) => m.geometry), material, { tint: false });
+    }
+    if (boats?.length) {
+      this.boatModels = boats;
+      this.boats.setNear(boats.map((m) => m.geometry), boatMaterial, { tint: false });
+    }
+    for (const a of this.agents) this.dress(a);
+    this.update(0, null, this.eye);
+  }
+
+  /** Attribue un modèle détaillé à un objet (tirage pondéré, déterministe). */
+  dress(a) {
+    const models = a.kind === 'car' ? this.carModels : this.boatModels;
+    if (!models) return;
+    // Les gros navires sur les longues traversées, les petits bateaux sur les courtes.
+    const fit = models.map((m, i) => [m, i]).filter(([m]) => a.kind === 'car' || ((m.minRoute ?? 0) <= a.route && a.route <= (m.maxRoute ?? Infinity)));
+    const pool = fit.length ? fit : models.map((m, i) => [m, i]);
+    let pick = hash(a.seed, 17, 44) * pool.reduce((t, [m]) => t + (m.weight ?? 1), 0);
+    let chosen = pool[pool.length - 1];
+    for (const e of pool) {
+      pick -= e[0].weight ?? 1;
+      if (pick < 0) {
+        chosen = e;
+        break;
+      }
+    }
+    const [m, i] = chosen;
+    a.variant = i;
+    a.color = m.farColor ?? m.color;
+    const base = a.kind === 'car' ? CAR_SIZE : BOAT_SIZE;
+    // Mâts et cheminées ne comptent pas dans le bloc lointain : seulement la coque et la cabine.
+    const h = a.kind === 'boat' ? Math.min(m.size.y, 0.3 * m.size.x) : m.size.y;
+    a.farScale = new THREE.Vector3(m.size.x / base.x, h / base.y, m.size.z / base.z);
   }
 
   setLight(a, x, y, z) {
