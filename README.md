@@ -54,11 +54,14 @@ Le rendu est allégé par défaut (résolution, ombres, 30 images par seconde) p
 - `src/lod.js` — niveaux de détail : près de la caméra, voitures, bateaux et bâtiments passent sur des modèles détaillés ; de loin, des blocs simples aux mêmes dimensions et couleurs.
 - `src/kenney.js`, `src/assets.js` — chargement des modèles Kenney (en arrière-plan) et choix des modèles : 11 véhicules (dont taxi, police, ambulance, pompiers), 9 bateaux (les gros navires sur les longues traversées), maisons selon le biome, immeubles et gratte-ciel dans les centres denses, usines et entrepôts autour des ports.
 - `src/models.js` — modèles détaillés faits maison, utilisés tant que les modèles Kenney ne sont pas chargés.
+- `src/planes.js` — avions construits en code (avion de ligne, bimoteur à hélices, petit jet).
+- `src/houses.js` — maisons construites en code pour les biomes tropical et méditerranéen.
 - `src/towns.js` — villes (zones de ville connexes) et leurs noms, rattachés par une ancre qui suit la ville.
 - `src/names.js` — noms de villes générés dans le style du biome.
 - `src/airports.js` — aéroports : piste, taxiway, aire de stationnement, aérogare, tour, hangar, balisage ; choix automatique de l'orientation, aplanissement du terrain.
 - `src/flights.js` — avions entre aéroports (roulage, décollage, croisière au-dessus du relief, finale dans l'axe, atterrissage) ; fermeture par la météo : vols retardés, déroutés ou en circuit d'attente, turbulences.
 - `src/weather.js` — cycle jour/nuit (soleil, lune, ciel, étoiles, éclairage artificiel) et perturbations mobiles adaptées au biome (orage, pluie, averse, tempête tropicale, tempête de neige, chute de neige, brouillard) : nuages, précipitations animées dans un shader, éclairs ; effets sur la circulation et la navigation (`effectAt`).
+- `src/shadows.js` — ombres du soleil, resserrées sur l'endroit regardé quand on zoome.
 - `src/util.js` — hash, géométries colorées, chemins échantillonnés, composantes connexes.
 - `src/measure.js` — outil de mesure (distance à plat, au sol, dénivelé).
 - `src/storage.js` — format de fichier, sauvegardes (via l'API du serveur), autosauvegarde, export, migration de l'ancien stockage navigateur.
@@ -96,6 +99,8 @@ Les maisons de la taïga viennent du [KayKit Medieval Hexagon Pack](https://gith
 ```
 node scripts/fetch-kaykit.mjs
 ```
+
+La page `modeles.html` (http://localhost:5179/modeles.html avec `npm run dev`) montre tous les modèles du jeu et permet d'en comparer jusqu'à quatre côte à côte. Elle n'est pas publiée en ligne.
 
 Après un premier import, redémarrer `npm run dev` (Vite ne sert `public/` que s'il existait au démarrage).
 

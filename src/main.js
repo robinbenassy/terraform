@@ -10,6 +10,7 @@ import { Ports } from './ports.js';
 import { Traffic } from './traffic.js';
 import { Towns } from './towns.js';
 import { Weather } from './weather.js';
+import { setupShadows, updateShadows } from './shadows.js';
 import { Airports, RUNWAY_MIN, RUNWAY_MAX } from './airports.js';
 import { Flights } from './flights.js';
 import * as storage from './storage.js';
@@ -52,11 +53,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 const hemi = new THREE.HemisphereLight(0xdff3ff, 0x3a5a40, 0.9);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
-sun.position.set(240, 360, 160);
-sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 10, far: 1200 });
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.3;
+setupShadows(sun);
 scene.add(sun);
 
 const terrain = new Terrain({ size: 400, resolution: 513 });
@@ -1305,6 +1302,7 @@ renderer.setAnimationLoop((time) => {
   props.update(terrain, { throttle: state.painting ? 250 : 0 });
   props.updateLod(camera.position);
   weather.update(dt, controls.target, camera);
+  updateShadows(sun, weather.lightDir, camera, controls.target, terrain);
   props.setLightsLevel(weather.lightsLevel);
   traffic.setLightsLevel(weather.lightsLevel);
   airports.setLightsLevel(weather.lightsLevel);

@@ -47,7 +47,7 @@ const DEFS = {
     treeDensity: 1.1,
     treeLine: 30,
     trees: [{ species: 'palm', w: 1, hMax: 4 }, { species: 'broadleaf', w: 1, hMin: 2 }],
-    town: { roof: 'hut', walls: [0xd9c39a, 0xcbb48a, 0xe4d2ab], roofs: [0xb08a4a, 0x9c7a3e, 0xa58550] },
+    town: { roof: 'hut', detail: 'tropical', walls: [0xd9c39a, 0xcbb48a, 0xe4d2ab], roofs: [0xb08a4a, 0x9c7a3e, 0xa58550] },
   },
   icelandic: {
     label: 'Islandais',
@@ -119,7 +119,7 @@ const DEFS = {
     treeDensity: 0.6,
     treeLine: 22,
     trees: [{ species: 'olive', w: 0.6, hMax: 8 }, { species: 'pine', w: 0.4 }],
-    town: { roof: 'flat', walls: [0xf5f2ea, 0xefe6d6, 0xe9dcc4], roofs: [0xf0ebe0, 0xc0643c] },
+    town: { roof: 'flat', detail: 'mediterranean', walls: [0xf5f2ea, 0xefe6d6, 0xe9dcc4], roofs: [0xf0ebe0, 0xc0643c] },
   },
 };
 

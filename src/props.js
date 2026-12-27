@@ -314,12 +314,12 @@ export class Props {
             const rot = -angle + (hash(gi, gj, 18) < 0.5 ? 0 : Math.PI / 2);
             const isTower = tall > 0.35 && b.town.roof !== 'hut';
             // Famille de modèle détaillé : tours, zone portuaire, ou maisons selon le biome.
-            let kit = null;
+            // Les villages de cases n'ont ni tours ni usines.
+            let kit = b.town.detail ?? null;
             if (b.town.roof !== 'hut') {
               if (isTower) kit = 'skyscrapers';
               else if (density > 0.6 && hash(gi, gj, 25) < 0.6) kit = 'commercial';
               else if (ports.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < INDUSTRIAL_RADIUS ** 2) && hash(gi, gj, 23) < 0.7) kit = 'industrial';
-              else kit = b.town.detail ?? null;
             }
             this.buildings.push({
               x, z, h, w, d, wallH, rot, isTower, kit,
@@ -420,9 +420,10 @@ export class Props {
         w = bd.fw;
         d = bd.fd;
         // Bloc lointain aux proportions et aux couleurs du modèle : murs, puis toit.
-        const gable = (bd.kit === 'suburban' || bd.kit === 'medieval') && this.buildingStyle === 'gable';
-        roofStyle = gable ? style : flat;
-        wallH = bd.fh * (gable ? 0.62 : 0.94);
+        const pitched =
+          ((bd.kit === 'suburban' || bd.kit === 'medieval') && this.buildingStyle === 'gable') || bd.kit === 'tropical';
+        roofStyle = pitched ? style : flat;
+        wallH = bd.fh * (pitched ? 0.62 : 0.94);
         wallColor = m.wall;
         roofColor = m.roof;
       } else {

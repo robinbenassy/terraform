@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadKit, loadVariation } from './kenney.js';
+import { houseKits } from './houses.js';
 
 /**
  * Choix des modèles Kenney utilisés par le jeu, avec leur fréquence (`weight`).
@@ -87,7 +88,8 @@ const EXT = { medieval: 'gltf' };
  * Kits de bâtiments : { famille: { models: [{ geometry, size, wall, roof, material, texture }] } }
  * (familles indisponibles omises). Les maisons existent en plusieurs variantes de couleurs
  * (`texture` : texture de variation Kenney, ou couleur de toit KayKit), que chaque biome choisit
- * (`town.detailTextures`). `weight` : fréquence relative du modèle.
+ * (`town.detailTextures`). `weight` : fréquence relative du modèle. S'y ajoutent les maisons
+ * construites en code (houses.js) pour les biomes tropical et méditerranéen.
  */
 export async function loadBuildings() {
   const entries = await Promise.all(
@@ -119,7 +121,7 @@ export async function loadBuildings() {
       }
     }),
   );
-  return Object.fromEntries(entries.filter(([, v]) => v));
+  return { ...houseKits(), ...Object.fromEntries(entries.filter(([, v]) => v)) };
 }
 
 const VARIATIONS = { suburban: ['variation-a', 'variation-b', 'variation-c'] };

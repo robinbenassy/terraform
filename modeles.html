@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Modèles — Terraformeur d'îles</title>
+    <style>
+      :root { --bg: #121c26; --card: #1b2935; --line: #2c3d4b; --text: #e8eef2; --muted: #93a5b3; --accent: #3fb3a6; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+      header { padding: 16px 20px 0; }
+      h1 { font-size: 20px; margin: 0; }
+      header p, #status { color: var(--muted); margin: 4px 0 0; }
+      #compare { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 12px 20px; border-bottom: 1px solid var(--line); }
+      #stage { position: relative; height: 340px; border-radius: 10px; overflow: hidden; background: #b8d4e0; touch-action: none; }
+      #stage canvas { display: block; }
+      #names { position: absolute; inset: auto 0 0; display: flex; pointer-events: none; }
+      #names div { flex: 1; min-width: 0; padding: 6px 10px; background: rgba(18, 28, 38, 0.8); border-right: 1px solid var(--line); }
+      #names button { pointer-events: auto; float: right; padding: 0 7px; }
+      #empty { position: absolute; inset: 0; display: grid; place-items: center; color: #29404e; }
+      .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 10px; }
+      button { background: #243543; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+      button.on { border-color: var(--accent); background: rgba(63, 179, 166, 0.25); }
+      .group { display: flex; flex-wrap: wrap; gap: 6px; }
+      main { padding: 0 20px 40px; }
+      h2 { font-size: 15px; margin: 22px 0 8px; }
+      h2 small { color: var(--muted); font-weight: 400; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+      .card { display: flex; flex-direction: column; align-items: stretch; padding: 0; text-align: left; background: var(--card); overflow: hidden; border-radius: 8px; }
+      .card canvas { display: block; width: 100%; background: #b8d4e0; }
+      .card.on { outline: 3px solid var(--accent); }
+      .info { padding: 6px 8px 8px; }
+      b, .info b { display: block; overflow-wrap: anywhere; font-weight: 600; }
+      .info span, #names span { color: var(--muted); font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Modèles du jeu</h1>
+      <p>Clique sur un modèle pour l'ajouter à la comparaison (4 au maximum), reclique pour le retirer.</p>
+    </header>
+    <section id="compare">
+      <div id="stage"><div id="empty">Choisis des modèles ci-dessous</div><div id="names"></div></div>
+      <div class="bar">
+        <div class="group" id="sources"></div>
+        <label><input type="checkbox" id="sameScale" /> Même échelle que dans le jeu</label>
+        <label><input type="checkbox" id="spin" checked /> Rotation</label>
+        <button id="clear">Vider</button>
+        <span id="status">Chargement…</span>
+      </div>
+    </section>
+    <main></main>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { loadVehicles, loadBuildings } from '/src/assets.js';
+      import { BIOMES } from '/src/biomes.js';
+      import { paintMaterial } from '/src/lod.js';
+      import { carModels, boatModel } from '/src/models.js';
+      import { planeModels, LIVERIES } from '/src/planes.js';
+
+      const $ = (id) => document.getElementById(id);
+      const HOME = 'Maison';
+      const LABELS = {
+        terraceHouse: 'Maison à terrasse', steppedHouse: 'Maison à étage', farmhouse: 'Mas en tuiles', chapel: 'Chapelle',
+        roundHut: 'Case ronde', stiltHouse: 'Maison sur pilotis', longhouse: 'Grande case', bungalow: 'Bungalow',
+      };
+      const FAMILIES = {
+        suburban: ['Maisons (tempéré, islandais)', 'Kenney'], medieval: ['Maisons (taïga)', 'KayKit'],
+        tropical: ['Maisons (tropical)', HOME], mediterranean: ['Maisons (méditerranéen)', HOME],
+        commercial: ['Immeubles', 'Kenney'], skyscrapers: ['Gratte-ciel', 'Kenney'], industrial: ['Usines et entrepôts', 'Kenney'],
+      };
+
+      // --- Catalogue : { title, items: [{ name, note, source, geometry, material, tint, scale }] } ---
+      // `scale` : facteur pour retrouver la taille relative du jeu.
+
+      async function catalogue() {
+        const painted = paintMaterial({ roughness: 0.5, metalness: 0.1 });
+        const [vehicles, kits] = await Promise.all([loadVehicles(), loadBuildings()]);
+        const kenney = (list, material) => (list ?? []).map((m) => ({ name: m.name, source: 'Kenney', geometry: m.geometry, material, scale: 1 }));
+        const home = (name, geometry, hex, note) => ({ name, note, source: HOME, geometry, material: painted, tint: hex, scale: 1 });
+        const spare = 'secours, avant chargement des kits';
+        const out = [
+          { title: 'Avions', items: planeModels().map((g, i) => home(['Avion de ligne', 'Bimoteur à hélices', 'Petit jet'][i], g, LIVERIES[i])) },
+          { title: 'Voitures', items: [...kenney(vehicles.cars, vehicles.material), ...carModels().map((g, i) => home(['Berline', 'Citadine', 'Camionnette'][i], g, 0xc8372d, spare))] },
+          { title: 'Bateaux', items: [...kenney(vehicles.boats, vehicles.boatMaterial), home('Bateau', boatModel(), 0x2f62b5, spare)] },
+        ];
+        // Variantes de couleurs réellement utilisées par au moins un biome.
+        const used = {};
+        for (const b of Object.values(BIOMES)) if (b.town.detail) (used[b.town.detail] ??= new Set()), (b.town.detailTextures ?? ['colormap']).forEach((t) => used[b.town.detail].add(t));
+        for (const [family, [title, source]] of Object.entries(FAMILIES)) {
+          const models = (kits[family]?.models ?? []).filter((m) => (used[family] ?? new Set(['colormap'])).has(m.texture ?? 'colormap'));
+          const items = models.map((m) => {
+            const size = box(m.geometry).getSize(new THREE.Vector3());
+            // Le jeu ramène chaque bâtiment à la surface de sa parcelle (≈ 0,39 × 0,37 unité).
+            return { name: LABELS[m.name] ?? m.name, note: source === 'Kenney' && m.texture !== 'colormap' ? m.texture : '', source, geometry: m.geometry, material: m.material, scale: (0.38 * 1.1) / Math.sqrt(size.x * size.z) };
+          });
+          out.push({ title, items });
+        }
+        return out.filter((s) => s.items.length);
+      }
+
+      const box = (g) => (g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox));
+
+      // --- Rendu : une seule scène, un modèle affiché à la fois ---
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; // comme dans le jeu
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xb8d4e0);
+      scene.add(new THREE.HemisphereLight(0xdff3ff, 0x3a5a40, 0.9));
+      const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+      sun.position.set(3, 5, 4);
+      scene.add(sun);
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+
+      /** Objet centré sur l'origine ; `radius` : rayon de sa sphère englobante. */
+      function build(item) {
+        if (item.object) return item.object;
+        const mesh = new THREE.InstancedMesh(item.geometry, item.material, 1);
+        mesh.setMatrixAt(0, new THREE.Matrix4());
+        if (item.tint !== undefined) mesh.setColorAt(0, new THREE.Color(item.tint));
+        mesh.frustumCulled = false;
+        const b = box(item.geometry);
+        const center = b.getCenter(new THREE.Vector3());
+        mesh.position.copy(center).negate();
+        item.radius = b.getSize(new THREE.Vector3()).length() / 2;
+        item.triangles = (item.geometry.index ?? item.geometry.attributes.position).count / 3;
+        item.object = new THREE.Group();
+        item.object.add(mesh);
+        item.object.visible = false;
+        scene.add(item.object);
+        return item.object;
+      }
+
+      function draw(item, factor, turn = 0) {
+        const o = build(item);
+        o.scale.setScalar(factor);
+        o.rotation.y = turn;
+        o.visible = true;
+        renderer.render(scene, camera);
+        o.visible = false;
+      }
+
+      // --- Grille ---
+
+      const selected = [];
+      const hidden = new Set();
+
+      function thumbnail(item) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 220;
+        build(item);
+        camera.aspect = 320 / 220;
+        camera.position.set(2.6, 1.9, 3.2);
+        camera.lookAt(0, 0, 0);
+        camera.updateProjectionMatrix();
+        draw(item, 1.12 / item.radius);
+        canvas.getContext('2d').drawImage(renderer.domElement, 0, 0, 320, 220);
+        return canvas;
+      }
+
+      function text(tag, value) {
+        const e = document.createElement(tag);
+        e.textContent = value;
+        return e;
+      }
+      const details = (item) => [item.source === HOME ? 'fait maison' : item.source, `${Math.round(item.triangles).toLocaleString('fr')} triangles`, item.note].filter(Boolean).join(' · ');
+
+      function toggle(item) {
+        const i = selected.indexOf(item);
+        if (i >= 0) selected.splice(i, 1);
+        else {
+          if (selected.length === 4) selected.shift().card.classList.remove('on');
+          selected.push(item);
+        }
+        item.card.classList.toggle('on', i < 0);
+        refreshNames();
+      }
+
+      function refreshNames() {
+        $('empty').hidden = selected.length > 0;
+        $('empty').style.display = selected.length ? 'none' : '';
+        $('names').replaceChildren(
+          ...selected.map((item) => {
+            const d = document.createElement('div');
+            const x = text('button', '✕');
+            x.title = 'Retirer';
+            x.onclick = () => toggle(item);
+            d.append(x, text('b', item.name), text('span', details(item)));
+            return d;
+          }),
+        );
+      }
+
+      function applyFilter() {
+        for (const s of sections) {
+          let n = 0;
+          for (const item of s.items) {
+            item.card.hidden = hidden.has(item.source);
+            item.card.style.display = item.card.hidden ? 'none' : '';
+            if (!item.card.hidden) n++;
+          }
+          s.element.hidden = !n;
+          s.count.textContent = `(${n})`;
+        }
+      }
+
+      const sections = await catalogue();
+      renderer.setPixelRatio(1);
+      renderer.setSize(320, 220);
+      for (const s of sections) {
+        s.element = document.createElement('section');
+        const h = text('h2', s.title + ' ');
+        s.count = text('small', '');
+        h.append(s.count);
+        const grid = document.createElement('div');
+        grid.className = 'grid';
+        for (const item of s.items) {
+          const card = document.createElement('button');
+          card.className = 'card';
+          item.card = card;
+          const info = document.createElement('div');
+          info.className = 'info';
+          card.append(thumbnail(item), info);
+          info.append(text('b', item.name), text('span', details(item)));
+          card.onclick = () => toggle(item);
+          grid.append(card);
+        }
+        s.element.append(h, grid);
+        document.querySelector('main').append(s.element);
+      }
+      for (const source of ['Kenney', 'KayKit', HOME]) {
+        const b = text('button', source === HOME ? 'Faits maison' : source);
+        b.className = 'on';
+        b.onclick = () => {
+          hidden.has(source) ? hidden.delete(source) : hidden.add(source);
+          b.classList.toggle('on', !hidden.has(source));
+          applyFilter();
+        };
+        $('sources').append(b);
+      }
+      applyFilter();
+      $('status').textContent = `${sections.reduce((n, s) => n + s.items.length, 0)} modèles`;
+      $('clear').onclick = () => [...selected].forEach(toggle);
+
+      // --- Comparaison : une bande par modèle, même caméra pour tous ---
+
+      const stage = $('stage');
+      stage.prepend(renderer.domElement);
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      const resize = () => renderer.setSize(stage.clientWidth, stage.clientHeight);
+      addEventListener('resize', resize);
+      resize();
+      camera.position.set(2.6, 1.9, 3.2);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enablePan = false;
+      controls.minDistance = 1.5;
+      controls.maxDistance = 14;
+
+      let turn = 0;
+      const timer = new THREE.Timer();
+      renderer.setAnimationLoop((time) => {
+        timer.update(time);
+        if ($('spin').checked) turn += timer.getDelta() * 0.5;
+        controls.update();
+        const w = stage.clientWidth;
+        const h = stage.clientHeight;
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, w, h);
+        renderer.clear();
+        if (!selected.length) return;
+        const cell = w / selected.length;
+        camera.aspect = cell / h;
+        camera.updateProjectionMatrix();
+        renderer.setScissorTest(true);
+        const same = $('sameScale').checked;
+        const biggest = Math.max(...selected.map((i) => i.radius * i.scale));
+        // Bandes étroites : on réduit pour que le modèle tienne en largeur.
+        const fit = 1.05 * Math.min(1, cell / h);
+        selected.forEach((item, k) => {
+          renderer.setViewport(k * cell, 0, cell, h);
+          renderer.setScissor(k * cell, 0, cell, h);
+          draw(item, same ? (fit * item.scale) / biggest : fit / item.radius, turn);
+        });
+      });
+
+      // Au départ : une comparaison parlante, voiture Kenney contre voiture faite maison.
+      const cars = sections.find((s) => s.title === 'Voitures')?.items ?? [];
+      for (const item of [cars.find((c) => c.name === 'sedan'), cars.find((c) => c.name === 'Berline')]) if (item) toggle(item);
+      window.modeles = { sections, selected, toggle, renderer };
+    </script>
+  </body>
+</html>

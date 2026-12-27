@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { frame, at, TAXI, APRON, gateU, GATE_COUNT } from './airports.js';
-import { part, makePath, pointAt } from './util.js';
+import { paintMaterial } from './lod.js';
+import { planeModels, LIVERIES } from './planes.js';
+import { makePath, pointAt } from './util.js';
 
 /**
  * Trafic aérien : dès deux aéroports, des avions enchaînent roulage, décollage, croisière, approche
@@ -26,28 +27,6 @@ const CLEARANCE = 9; // marge au-dessus du relief survolé
 const TURNAROUND = [5, 14]; // secondes au stationnement
 
 const rand = (a, b) => a + Math.random() * (b - a);
-
-function planeGeometry() {
-  const body = 0xf3f5f7;
-  const accent = 0x2f62b5;
-  const fuselage = new THREE.CylinderGeometry(0.065, 0.055, 1, 10).rotateZ(Math.PI / 2);
-  const nose = new THREE.ConeGeometry(0.065, 0.14, 10).rotateZ(-Math.PI / 2);
-  const tail = new THREE.ConeGeometry(0.055, 0.16, 10).rotateZ(Math.PI / 2);
-  return mergeGeometries([
-    part(fuselage, body, { y: 0.14 }),
-    part(nose, body, { x: 0.57, y: 0.14 }),
-    part(tail, body, { x: -0.58, y: 0.15 }),
-    part(new THREE.BoxGeometry(0.24, 0.018, 1.0), body, { x: 0.02, y: 0.12 }), // ailes
-    part(new THREE.BoxGeometry(0.14, 0.012, 0.36), body, { x: -0.55, y: 0.16 }), // empennage horizontal
-    part(new THREE.BoxGeometry(0.16, 0.2, 0.016), accent, { x: -0.56, y: 0.26 }), // dérive
-    part(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 8).rotateZ(Math.PI / 2), 0x9aa3ad, { x: 0.06, y: 0.09, z: 0.22 }),
-    part(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 8).rotateZ(Math.PI / 2), 0x9aa3ad, { x: 0.06, y: 0.09, z: -0.22 }),
-    part(new THREE.BoxGeometry(0.5, 0.012, 0.02), accent, { x: 0.04, y: 0.14, z: 0.066 }), // liseré
-    part(new THREE.BoxGeometry(0.5, 0.012, 0.02), accent, { x: 0.04, y: 0.14, z: -0.066 }),
-    part(new THREE.BoxGeometry(0.03, 0.08, 0.03), 0x333333, { x: 0.3, y: 0.04 }), // train
-    part(new THREE.BoxGeometry(0.03, 0.08, 0.2), 0x333333, { x: -0.02, y: 0.04 }),
-  ]);
-}
 
 /** Chemin lissé (Catmull-Rom) échantillonné tous les `step`. */
 function smoothPath(points, step = 1) {
@@ -78,13 +57,18 @@ export class Flights {
     this.stats = { planes: 0, flying: 0, delayed: 0, holding: 0, diverted: 0 };
     this.closed = new Map(); // aéroport → perturbation qui le ferme
 
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 });
-    this.mesh = new THREE.InstancedMesh(planeGeometry(), material, MAX_PLANES);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.count = 0;
-    this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
+    // Un InstancedMesh par type d'avion ; la couleur d'instance est celle de la compagnie.
+    const material = paintMaterial({ roughness: 0.5, metalness: 0.1 });
+    this.meshes = planeModels().map((geometry) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_PLANES);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PLANES * 3), 3);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0;
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    });
 
     // Feux à éclats, visibles la nuit.
     const g = new THREE.BufferGeometry();
@@ -106,13 +90,18 @@ export class Flights {
     if (sig === this.signature) return;
     this.signature = sig;
     this.planes = [];
+    for (const m of this.meshes) m.count = 0;
     const list = this.airports.list;
     list.forEach((a, i) => {
       for (let k = 0; k < PLANES_PER_AIRPORT && this.planes.length < MAX_PLANES; k++) {
-        this.planes.push({ index: this.planes.length, at: a, gate: k, state: 'gate', wait: rand(1, 8) + k * 4 + i, segs: [], seg: 0, s: 0, phase: Math.random() * 10 });
+        // Un avion de ligne par aéroport ; les autres alternent bimoteur à hélices et petit jet.
+        const mesh = this.meshes[k === 0 ? 0 : 1 + ((i + k) % 2)];
+        const slot = mesh.count++;
+        mesh.setColorAt(slot, new THREE.Color(LIVERIES[(i * PLANES_PER_AIRPORT + k) % LIVERIES.length]));
+        this.planes.push({ index: this.planes.length, mesh, slot, at: a, gate: k, state: 'gate', wait: rand(1, 8) + k * 4 + i, segs: [], seg: 0, s: 0, phase: Math.random() * 10 });
       }
     });
-    this.mesh.count = this.planes.length;
+    for (const m of this.meshes) m.instanceColor.needsUpdate = true;
     this.lights.geometry.setDrawRange(0, this.planes.length);
     for (const p of this.planes) this.park(p);
   }
@@ -326,7 +315,7 @@ export class Flights {
       if (kind === 'air') stats.flying++;
     }
 
-    this.mesh.instanceMatrix.needsUpdate = true;
+    for (const m of this.meshes) if (m.count) m.instanceMatrix.needsUpdate = true;
     const blink = this.time % 1.2 < 0.12;
     this.lights.visible = this.lightsLevel > 0.01 && blink && this.planes.length > 0;
     this.lights.material.opacity = this.lightsLevel;
@@ -364,7 +353,7 @@ export class Flights {
     _p.set(_a.x, _a.y, _a.z);
     _q.setFromEuler(_e.set(roll, heading, pitch, 'YZX'));
     _m.compose(_p, _q, _s);
-    this.mesh.setMatrixAt(plane.index, _m);
+    plane.mesh.setMatrixAt(plane.slot, _m);
     this.lights.geometry.attributes.position.setXYZ(plane.index, _a.x, _a.y + 0.3, _a.z);
   }
 

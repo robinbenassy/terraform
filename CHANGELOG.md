@@ -3,6 +3,13 @@
 Numérotation `majeure.mineure.correctif` : une nouveauté fait monter la mineure (1.1.0), une simple
 correction le correctif (1.0.1). Le numéro est dans `package.json` et s'affiche en bas du panneau.
 
+## 1.2.0
+
+- Trois nouveaux avions : avion de ligne, bimoteur à hélices et petit jet, aux couleurs de six compagnies.
+- Maisons détaillées pour les îles tropicales (cases rondes, maisons sur pilotis, bungalows) et
+  méditerranéennes (maisons à terrasse, mas en tuiles, chapelles à coupole).
+- Ombres nettes quand on zoome : plus de longues rayures au soleil bas, et elles collent aux objets.
+
 ## 1.1.0
 
 - Case « Haute résolution » dans le panneau (section Affichage). Décochée, le jeu chauffe moins :

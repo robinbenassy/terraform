@@ -17,12 +17,12 @@ const HEADLIGHT = 0xfff4d2;
 const TAILLIGHT = 0xc41d1d;
 
 /** Pièce de carrosserie : `paint` = 1 si elle prend la couleur de l'instance. */
-function piece(geometry, hex, opts, paint = 0) {
+export function piece(geometry, hex, opts, paint = 0) {
   return withPaint(part(geometry, hex, opts), paint);
 }
 
 /** Profil (x, y) extrudé sur la largeur, centré en z. */
-function profile(points, width) {
+export function profile(points, width) {
   const s = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
   return new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: false }).translate(0, 0, -width / 2);
 }

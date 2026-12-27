@@ -273,6 +273,7 @@ export class Weather {
   constructor({ scene, sun, hemi }) {
     this.scene = scene;
     this.sun = sun;
+    this.lightDir = new THREE.Vector3(0, 1, 0); // vers le soleil ou la lune ; position posée par shadows.js
     this.hemi = hemi;
     this.storms = [];
     this.hours = 10;
@@ -544,12 +545,12 @@ export class Weather {
 
     const sun = this.sun;
     if (elev >= 0) {
-      sun.position.copy(dir).multiplyScalar(450);
+      this.lightDir.copy(dir);
       sun.color.setHex(0xff9a5a).lerp(_c.setHex(0xfff1d6), smooth(0.02, 0.4, elev));
       sun.intensity = 2.4 * day * (1 - 0.8 * dark);
     } else {
       // La nuit, la même lumière fait office de lune, à l'opposé.
-      sun.position.copy(dir).multiplyScalar(-450);
+      this.lightDir.copy(dir).negate();
       sun.color.setHex(0x9fb4ff);
       sun.intensity = 0.9 * smooth(0.0, 0.2, -elev) * (1 - 0.8 * dark);
     }
