@@ -3,6 +3,10 @@
 Numérotation `majeure.mineure.correctif` : une nouveauté fait monter la mineure (1.1.0), une simple
 correction le correctif (1.0.1). Le numéro est dans `package.json` et s'affiche en bas du panneau.
 
+## 1.0.1
+
+- Les îles basses ne scintillent plus et ne disparaissent plus par morceaux quand on les regarde de loin.
+
 ## 1.0.0
 
 Première version numérotée : terraformage, biomes, villes, routes, ports, aéroports, trafic,

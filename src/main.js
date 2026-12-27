@@ -86,7 +86,8 @@ const seabed = (() => {
 })();
 
 const water = new THREE.Mesh(
-  new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2),
+  // Subdivisée : sur deux triangles géants, la profondeur interpolée par le GPU est trop imprécise.
+  new THREE.PlaneGeometry(8000, 8000, 80, 80).rotateX(-Math.PI / 2),
   new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.15 }),
 );
 scene.add(water);
@@ -1193,6 +1194,35 @@ function showLabel(html) {
   ui.measureLabel.style.top = screen.y + 'px';
 }
 
+// Rien ne dépasse cette altitude (sommets à 60, nuages, avions).
+const SCENE_TOP = 80;
+const viewDir = new THREE.Vector3();
+
+/**
+ * Évite que la mer et les terres basses se disputent les mêmes pixels (scintillement) :
+ * de loin, le tampon de profondeur ne sépare plus deux surfaces distantes de quelques mètres.
+ */
+function updateDepthPrecision() {
+  const dist = camera.position.distanceTo(controls.target);
+
+  // Plan de coupe proche : petit près des voitures pour ne pas les trancher, et aussi loin que
+  // possible quand la caméra survole toute la scène (point le plus proche du plan y = SCENE_TOP).
+  let near = THREE.MathUtils.clamp(dist * 0.08, 0.04, 0.5);
+  camera.getWorldDirection(viewDir);
+  const down = -viewDir.y + Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.hypot(viewDir.x, viewDir.z);
+  if (camera.position.y > SCENE_TOP && down > 0) near = Math.max(near, ((camera.position.y - SCENE_TOP) / down) * 0.9);
+  if (Math.abs(near - camera.near) > camera.near * 0.01) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
+
+  // La mer passe un peu sous le niveau 0 et le fond encore dessous : moins d'un pixel à l'écran.
+  const gap = Math.max(0.01, dist * 0.0005);
+  water.position.y = -gap;
+  terrain.seabedDrop.value = 2 * gap;
+  seabed.position.y = SEA_FLOOR - 2 * gap;
+}
+
 const HEIGHT_TOOLS = ['raise', 'lower', 'smooth', 'flatten'];
 let lastDrape = 0;
 
@@ -1265,12 +1295,6 @@ renderer.setAnimationLoop(() => {
   updateScaleBar();
   updateTownLabels();
 
-  // Plan de coupe proche adapté au zoom : on peut s'approcher des voitures sans les trancher,
-  // tout en gardant une bonne précision de profondeur quand on regarde l'île de loin.
-  const near = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) * 0.08, 0.04, 0.5);
-  if (Math.abs(near - camera.near) > 1e-3) {
-    camera.near = near;
-    camera.updateProjectionMatrix();
-  }
+  updateDepthPrecision();
   renderer.render(scene, camera);
 });

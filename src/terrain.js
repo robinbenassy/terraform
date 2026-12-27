@@ -86,10 +86,20 @@ export class Terrain {
     for (const name of ['position', 'normal', 'color']) geometry.attributes[name].setUsage(THREE.DynamicDrawUsage);
     this.geometry = geometry;
 
-    this.mesh = new THREE.Mesh(
-      geometry,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }),
-    );
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    // Abaisse à l'affichage les sommets immergés (voir updateDepthPrecision dans main.js) ; hauteurs et ombres ne changent pas.
+    this.seabedDrop = { value: 0 };
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uSeabedDrop = this.seabedDrop;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uSeabedDrop;')
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          if (position.y < 0.0) gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x, position.y - uSeabedDrop, position.z, 1.0);`,
+        );
+    };
+    this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
