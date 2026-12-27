@@ -13,7 +13,8 @@ const MATCH_RADIUS = 3; // tolérance (cases de détection) pour retrouver une v
  * Les noms sont stockés avec une ancre (`names: [{ x, z, name }]`, sauvegardée avec l'île). À chaque
  * recalcul, une ville reprend le nom dont l'ancre tombe sur elle, et l'ancre suit le centre de la
  * ville ; une ville sans nom en reçoit un généré selon le biome. Les noms dont la ville a disparu
- * sont oubliés (l'historique permet de les retrouver).
+ * sont oubliés (l'historique permet de les retrouver). `spot` : emplacement du monument, s'il y en a un
+ * (voir landmarks.js).
  */
 export class Towns {
   constructor(terrain) {
@@ -114,7 +115,7 @@ export class Towns {
   }
 
   toJSON() {
-    return this.names.map(({ x, z, name }) => ({ x, z, name }));
+    return this.names.map(({ x, z, name, spot }) => (spot ? { x, z, name, spot: { ...spot } } : { x, z, name }));
   }
 
   /** Remplace les noms ; appeler update() une fois les couches du terrain en place. */

@@ -105,6 +105,7 @@ export class Props {
     this.lastRegen = 0;
     this.stats = { trees: 0, buildings: 0 };
     this.blockers = null;
+    this.clearings = []; // rectangles laissés libres pour les monuments : [{ x, z, hx, hz }]
     this.ports = null; // Ports (pour les quartiers industriels)
     this.buildings = []; // bâtiments générés, répartis à chaque changement de vue entre loin / près
     this.kits = null; // { suburban, commercial, industrial, skyscrapers } : [{ geometry, size, wall, roof, mesh }]
@@ -144,6 +145,11 @@ export class Props {
     if (!this.blockers) return false;
     const [gc, gr] = terrain.worldToGrid(x, z);
     return this.blockers[Math.round(gr) * terrain.res + Math.round(gc)] > 0;
+  }
+
+  /** Sur l'emprise d'un monument, élargie de `margin` ? */
+  cleared(x, z, margin) {
+    return this.clearings.some((c) => Math.abs(x - c.x) < c.hx + margin && Math.abs(z - c.z) < c.hz + margin);
   }
 
   mesh(key, makeGeometry, max) {
@@ -217,7 +223,7 @@ export class Props {
         const density = terrain.sample(terrain.forest, x, z) * b.treeDensity;
         if (density <= 0.02 || hash(i, j, 3) > density) continue;
         const h = terrain.heightAt(x, z);
-        if (h < 0.5 || h > b.treeLine || terrain.slopeAt(x, z) > 0.45 || this.blocked(terrain, x, z)) continue;
+        if (h < 0.5 || h > b.treeLine || terrain.slopeAt(x, z) > 0.45 || this.blocked(terrain, x, z) || this.cleared(x, z, 0.3)) continue;
 
         // Choix de l'essence selon les poids et la plage d'altitude.
         let pick = hash(i, j, 4) * totalW;
@@ -304,7 +310,7 @@ export class Props {
             const density = terrain.sample(terrain.town, x, z);
             if (density <= 0.02 || hash(gi, gj, 14) > density * 1.1) continue;
             const h = terrain.heightAt(x, z);
-            if (h < 0.4 || terrain.slopeAt(x, z) > 0.3 || this.blocked(terrain, x, z)) continue;
+            if (h < 0.4 || terrain.slopeAt(x, z) > 0.3 || this.blocked(terrain, x, z) || this.cleared(x, z, 0.35)) continue;
 
             // Plus la zone est dense, plus les bâtiments sont grands.
             const w = 0.3 + 0.18 * hash(gi, gj, 15);

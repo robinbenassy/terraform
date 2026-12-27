@@ -59,6 +59,9 @@
       import { paintMaterial } from '/src/lod.js';
       import { carModels, boatModel } from '/src/models.js';
       import { planeModels, LIVERIES } from '/src/planes.js';
+      import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+      import { MONUMENTS, monumentModel } from '/src/monuments.js';
+      import { monumentMaterial } from '/src/landmarks.js';
 
       const $ = (id) => document.getElementById(id);
       const HOME = 'Maison';
@@ -98,6 +101,12 @@
           });
           out.push({ title, items });
         }
+        const monument = (def) => {
+          const { body, spinner } = monumentModel(def);
+          const geometry = spinner ? mergeGeometries([body, spinner.clone().translate(...def.spinner.at)]) : body;
+          return { name: def.title, note: def.names[0], source: HOME, geometry, material: monumentMaterial, scale: 1 };
+        };
+        out.push({ title: 'Monuments cachés (nom de ville à taper)', items: MONUMENTS.map(monument) });
         return out.filter((s) => s.items.length);
       }
 

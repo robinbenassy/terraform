@@ -9,6 +9,7 @@ import { Roads } from './roads.js';
 import { Ports } from './ports.js';
 import { Traffic } from './traffic.js';
 import { Towns } from './towns.js';
+import { Landmarks, monumentFor } from './landmarks.js';
 import { Weather } from './weather.js';
 import { setupShadows, updateShadows } from './shadows.js';
 import { Airports, RUNWAY_MIN, RUNWAY_MAX } from './airports.js';
@@ -67,6 +68,7 @@ const traffic = new Traffic(scene, terrain, roads, ports, towns);
 const weather = new Weather({ scene, sun, hemi });
 const airports = new Airports(scene, terrain);
 const flights = new Flights(scene, airports, terrain);
+const landmarks = new Landmarks(scene, terrain, towns, props);
 
 // --- Qualité graphique ---
 
@@ -263,6 +265,7 @@ function scheduleTraffic() {
   clearTimeout(trafficTimer);
   trafficTimer = setTimeout(() => {
     towns.update();
+    landmarks.sync();
     traffic.rebuild();
     flights.sync();
   }, 300);
@@ -757,6 +760,7 @@ function applyIsland({ name, createdAt, biome, heights, forest, town, fields, ro
   ports.fromJSON(portData);
   airports.fromJSON(airportData);
   rebuildNetworks();
+  landmarks.sync();
   scheduleTraffic();
   state.currentId = id;
   state.createdAt = createdAt;
@@ -1046,7 +1050,7 @@ loadBuildings()
 })();
 
 // Accès console en développement.
-if (import.meta.env.DEV) window.app = { terrain, props, camera, controls, measure, roads, ports, towns, traffic, weather, airports, flights, applyBiome, afterTerrainChange, setMapView };
+if (import.meta.env.DEV) window.app = { terrain, props, camera, controls, measure, roads, ports, towns, traffic, weather, airports, flights, landmarks, applyBiome, afterTerrainChange, setMapView };
 
 // --- Vue carte : caméra à la verticale, noms des villes ---
 
@@ -1151,8 +1155,12 @@ function finishTownEdit(keep) {
     const before = entry.name;
     commitHistory(snapshot([el.historyKey]));
     entry.name = name;
+    // Nom célèbre : un monument apparaît (ou disparaît, si la ville en portait un).
+    const surprise = el.historyKey === 'towns' && monumentFor(name);
+    if (monumentFor(before) !== surprise) delete entry.spot;
+    landmarks.sync();
     scheduleAutosave();
-    toast(`« ${before} » s'appelle maintenant « ${name} »`);
+    toast(surprise ? `✨ Tiens, il se passe quelque chose à ${name}…` : `« ${before} » s'appelle maintenant « ${name} »`);
   }
 }
 
@@ -1307,8 +1315,10 @@ renderer.setAnimationLoop((time) => {
   traffic.setLightsLevel(weather.lightsLevel);
   airports.setLightsLevel(weather.lightsLevel);
   flights.setLightsLevel(weather.lightsLevel);
+  landmarks.setLightsLevel(weather.lightsLevel);
   traffic.update(dt, weather, camera.position);
   flights.update(dt, weather);
+  landmarks.update(dt);
   updateWeatherUi(dt);
 
   cursor.visible = hasHit && (BRUSH_TOOLS.includes(tool) || tool === 'port');

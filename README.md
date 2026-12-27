@@ -57,6 +57,7 @@ Le rendu est allégé par défaut (résolution, ombres, 30 images par seconde) p
 - `src/planes.js` — avions construits en code (avion de ligne, bimoteur à hélices, petit jet).
 - `src/houses.js` — maisons construites en code pour les biomes tropical et méditerranéen.
 - `src/towns.js` — villes (zones de ville connexes) et leurs noms, rattachés par une ancre qui suit la ville.
+- `src/landmarks.js`, `src/monuments.js` — surprises : une ville qui porte un nom célèbre reçoit son monument (emplacement, animations, éclairage nocturne) ; modèles et liste des noms reconnus dans `monuments.js`.
 - `src/names.js` — noms de villes générés dans le style du biome.
 - `src/airports.js` — aéroports : piste, taxiway, aire de stationnement, aérogare, tour, hangar, balisage ; choix automatique de l'orientation, aplanissement du terrain.
 - `src/flights.js` — avions entre aéroports (roulage, décollage, croisière au-dessus du relief, finale dans l'axe, atterrissage) ; fermeture par la météo : vols retardés, déroutés ou en circuit d'attente, turbulences.
@@ -74,7 +75,7 @@ Le rendu est allégé par défaut (résolution, ombres, 30 images par seconde) p
 - **Tout exporter** : toutes les îles dans un seul fichier `.islands.json` ; **Importer** l'accepte (les îles sont ajoutées aux sauvegardes). Indispensable en ligne : les données du navigateur peuvent être effacées.
 - **Sauvegarder** (en local) : un fichier par île dans `saves/` (`<nom-de-l-ile>.island.json`, avec vignette), listé dans le panneau. Le fichier suit le nom de l'île ; une île supprimée part dans `saves/.corbeille/`.
 - Les îles de l'ancien stockage navigateur (localStorage) sont copiées dans `saves/` au premier lancement.
-- **Exporter / Importer** : fichier `.island.json` (format v3 : hauteurs int16 + zones uint8 compressées en gzip puis base64, routes, ports, noms des villes et aéroports en JSON). Les anciennes versions restent lisibles ; la v1 (zone de 200) est recentrée à l'import.
+- **Exporter / Importer** : fichier `.island.json` (format v3 : hauteurs int16 + zones uint8 compressées en gzip puis base64, routes, ports, noms des villes (et emplacement de leur monument) et aéroports en JSON). Les anciennes versions restent lisibles ; la v1 (zone de 200) est recentrée à l'import.
 - La session en cours est autosauvegardée (`saves/.autosave.json`) et restaurée au rechargement de la page.
 
 ## Mise en ligne (GitHub Pages)
