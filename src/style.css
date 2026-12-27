@@ -67,6 +67,8 @@ button.primary:hover { filter: brightness(1.1); }
 
 .row { display: flex; gap: 6px; }
 .row > button { flex: 1; }
+.check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 
 .slider { display: flex; flex-direction: column; gap: 2px; }
 .slider span { display: flex; justify-content: space-between; color: var(--muted); }
@@ -247,7 +249,7 @@ select option { background: #18242f; }
     z-index: 30;
   }
   body.drawer-open #panel { transform: none; }
-  #panel button, #panel select, #panel input[type='text'] { min-height: 40px; }
+  #panel button, #panel select, #panel input[type='text'], #panel .check { min-height: 40px; }
   #drawerClose { width: 40px; flex: none; }
 
   #menuBtn {

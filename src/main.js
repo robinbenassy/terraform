@@ -26,7 +26,6 @@ const touchUI = matchMedia('(max-width: 820px), (pointer: coarse)').matches;
 // --- Scène ---
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, touchUI ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -55,7 +54,6 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
 sun.position.set(240, 360, 160);
 sun.castShadow = true;
-sun.shadow.mapSize.setScalar(touchUI ? 2048 : 4096);
 Object.assign(sun.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 10, far: 1200 });
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.3;
@@ -72,6 +70,37 @@ const traffic = new Traffic(scene, terrain, roads, ports, towns);
 const weather = new Weather({ scene, sun, hemi });
 const airports = new Airports(scene, terrain);
 const flights = new Flights(scene, airports, terrain);
+
+// --- Qualité graphique ---
+
+const HIGH_RES_KEY = 'islands.highRes';
+const LOW_FRAME_MS = 1000 / 30;
+const LOW_SHADOW_EVERY = 3; // ombres recalculées une image sur trois
+
+/** Réglage propre à l'appareil ; par défaut, allégé sur mobile et tablette. */
+let highRes = !touchUI;
+try {
+  const saved = localStorage.getItem(HIGH_RES_KEY);
+  if (saved !== null) highRes = saved === '1';
+} catch {
+  // Stockage bloqué : on garde la valeur par défaut.
+}
+
+function setHighRes(on) {
+  highRes = on;
+  renderer.setPixelRatio(on ? Math.min(window.devicePixelRatio, touchUI ? 1.5 : 2) : 1);
+  const size = on && !touchUI ? 4096 : 2048;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.setScalar(size);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  renderer.shadowMap.autoUpdate = on;
+  renderer.shadowMap.needsUpdate = true;
+  // L'amorti s'applique à chaque image : doublé à 30 images/s pour garder la même inertie.
+  controls.dampingFactor = on ? 0.05 : 0.1;
+}
+setHighRes(highRes);
 
 // Fond marin autour de la zone éditable (carré troué), pour que l'océan paraisse infini.
 const seabed = (() => {
@@ -546,6 +575,16 @@ const ui = {
 };
 
 for (const b of Object.values(BIOMES)) ui.biome.append(new Option(b.label, b.id));
+$('highRes').checked = highRes;
+$('highRes').addEventListener('change', (e) => {
+  setHighRes(e.target.checked);
+  e.target.blur(); // rend les raccourcis clavier à l'éditeur
+  try {
+    localStorage.setItem(HIGH_RES_KEY, highRes ? '1' : '0');
+  } catch {
+    // Stockage bloqué : le réglage vaut pour cette session.
+  }
+});
 $('version').textContent = 'v' + __APP_VERSION__;
 
 function setTool(tool) {
@@ -1227,7 +1266,15 @@ const HEIGHT_TOOLS = ['raise', 'lower', 'smooth', 'flatten'];
 let lastDrape = 0;
 
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
+let lastFrame = 0;
+let frameCount = 0;
+renderer.setAnimationLoop((time) => {
+  if (!highRes) {
+    // Marge de 4 ms : l'écran ne tombe jamais pile sur 33,3 ms.
+    if (time - lastFrame < LOW_FRAME_MS - 4) return;
+    if (++frameCount % LOW_SHADOW_EVERY === 0) renderer.shadowMap.needsUpdate = true;
+  }
+  lastFrame = time;
   const dt = Math.min(clock.getDelta(), 0.05);
   animateCamera(dt);
   controls.update();

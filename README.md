@@ -38,7 +38,7 @@ Sur un petit écran ou un écran tactile, l'interface s'adapte : le panneau devi
 | Bouton ⌫ Gomme | équivaut à Maj : inverser, gommer, supprimer |
 | Vue carte | un doigt déplace la carte, toucher un nom le renomme |
 
-Le rendu est allégé (résolution et ombres) pour rester fluide.
+Le rendu est allégé par défaut (résolution, ombres, 30 images par seconde) pour éviter de chauffer. La case « Haute résolution » (section « Affichage » du panneau) règle la qualité sur chaque appareil.
 
 ## Structure
 
